@@ -217,18 +217,22 @@ def _poll():
         for src in sources():
             typ, data = M.search(None, "FROM", f'"{src["sender"]}"', *since_crit)
             todo += [(num, src) for num in (data[0].split() if data and data[0] else [])]
-        handled, new_items, failed = 0, 0, 0
+        handled, new_items, failed, mails, seen = 0, 0, 0, [], set()
         for num, src in todo:
             typ, resp = M.fetch(num.decode(), "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
             hdr = next((p[1] for p in resp if isinstance(p, tuple)), b"")
             m = re.search(rb"Message-ID:\s*(<[^>]+>|\S+)", hdr, re.I)
             mid = (m.group(1) if m else b"num-" + num).decode("utf-8", "replace").strip()
-            if db.one("SELECT 1 FROM mails WHERE msgid=?", (mid,)):
+            if mid in seen or db.one("SELECT 1 FROM mails WHERE msgid=?", (mid,)):
                 continue
             typ, resp = M.fetch(num.decode(), "(BODY.PEEK[])")
             raw = next((p[1] for p in resp if isinstance(p, tuple)), None)
-            if not raw:
-                continue
+            if raw:
+                seen.add(mid)
+                mails.append((mid, raw, src))
+        # koble fra før lesingen – en lokal AI kan bruke mange minutter per e-post
+        M.logout()
+        for mid, raw, src in mails:
             try:
                 res = handle_message(email.message_from_bytes(raw, policy=policy.default), mid, src)
                 handled += 1
@@ -237,7 +241,7 @@ def _poll():
             except Exception as e:  # prøves igjen neste runde
                 log.warning("Feil ved e-post %s (prøves igjen): %s", mid, e)
                 failed += 1
-        M.logout()
+        _warn_if_stuck(failed)
         result = f"{handled} nye e-poster, {new_items} nye forslag"
         if failed:
             result += f", {failed} feilet (prøves igjen)"
@@ -247,6 +251,18 @@ def _poll():
         status["error"] = str(e)
         log.warning("E-posthenting feilet: %s", e)
         raise
+
+
+_stuck = 0
+
+
+def _warn_if_stuck(failed):
+    """Si fra hvis e-post ikke har latt seg lese på flere runder (f.eks. fordi den lokale AI-en er nede)."""
+    global _stuck
+    _stuck = _stuck + 1 if failed else 0
+    if _stuck >= 3 and db.mark_sent(f"stuck:{util.today().isoformat()}"):
+        logic.notify("Huskelappen får ikke lest e-post", f"{failed} e-post(er) venter. Er AI-en på og tilgjengelig? "
+                     "De leses automatisk når den svarer igjen.", audience="primary")
 
 
 def start_scheduler():

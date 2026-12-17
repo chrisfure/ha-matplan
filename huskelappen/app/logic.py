@@ -12,6 +12,8 @@ from config import HA_TOKEN, SUPERVISOR_URL
 
 log = logging.getLogger("huskelappen")
 
+ADULTS = "Voksne"           # vises som en egen «person» når de voksne har en kalender
+REASONS = {"uinteressant", "dublett", "feil"}
 SENSOR = "sensor.huskelappen_barnehagen"
 SHOW = "binary_sensor.huskelappen_vis"
 ICONS = {"ha_med": "🎒", "spesiell_dag": "🌲", "stengt": "🚫", "foreldre": "👪", "frist": "⏰",
@@ -141,18 +143,20 @@ def add_manual(data):
     return update(iid, {k: v for k, v in data.items() if k in ("start_time", "end_time", "end_day")})
 
 
-def reject(iid, by="user", note=None):
-    db.ex("UPDATE items SET status='rejected', decided_at=datetime('now'), decided_by=?, auto_note=? "
-          "WHERE id=? AND status='pending'", (by, note, iid))
+def reject(iid, by="user", note=None, reason=None):
+    db.ex("UPDATE items SET status='rejected', decided_at=datetime('now'), decided_by=?, auto_note=?, reason=? "
+          "WHERE id=? AND status='pending'", (by, note, reason if reason in REASONS else None, iid))
 
 
 def restore(iid):
-    db.ex("UPDATE items SET status='pending', decided_at=NULL, decided_by=NULL, auto_note=NULL "
+    db.ex("UPDATE items SET status='pending', decided_at=NULL, decided_by=NULL, auto_note=NULL, reason=NULL "
           "WHERE id=? AND status='rejected'", (iid,))
 
 
 def calendar_for(name, s=None):
     s = s or db.all_settings()
+    if name == ADULTS:
+        return (s.get("adults") or {}).get("calendar") or None
     c = next((c for c in s.get("children") or [] if c["name"] == name), None)
     return (c or {}).get("calendar") or None
 
@@ -279,9 +283,15 @@ def approve(iid, by="user", note=None):
     return _row(db.one("SELECT * FROM items WHERE id=?", (iid,)))
 
 
+def needs_eyes(it):
+    return it["title"].startswith(("Sjekk selv", "Les selv"))
+
+
 def approve_all(by="user"):
     ok, errors = 0, []
     for it in items("pending", util.today().isoformat()):
+        if needs_eyes(it):
+            continue  # må sjekkes og endres først
         try:
             approve(it["id"], by=by)
             ok += 1
@@ -296,9 +306,12 @@ def learn(it):
     """Avviser eller godkjenner et nytt forslag ut fra hva du har gjort med lignende før.
     Returnerer ny status («pending», «rejected» eller «approved»)."""
     s = db.all_settings()
-    past = db.q("SELECT title, status FROM items WHERE kind=? AND decided_by='user' AND id!=?",
+    past = db.q("SELECT title, status, reason FROM items WHERE kind=? AND decided_by='user' AND id!=?",
                 (it["kind"], it["id"]))
-    sim = [p for p in past if util.similar(p["title"], it["title"])]
+    if needs_eyes(it):
+        return "pending"
+    # en dublett eller en lesefeil betyr ikke at du er uinteressert i slike ting
+    sim = [p for p in past if util.similar(p["title"], it["title"]) and p["reason"] not in ("dublett", "feil")]
     rej = sum(1 for p in sim if p["status"] == "rejected")
     app = sum(1 for p in sim if p["status"] == "approved")
     if s.get("learn_reject") and rej >= 2 and rej > app:
@@ -316,6 +329,9 @@ def learn(it):
 # --- Tekst til skjerm og varsel ---------------------------------------------------
 
 def _who(kids, all_names):
+    if ADULTS in kids:
+        rest = [k for k in kids if k != ADULTS]
+        return "voksne" + (" og " + _who(rest, all_names) if rest else "")
     if set(kids) >= set(all_names) and len(all_names) > 1:
         return "begge" if len(all_names) == 2 else "alle"
     return " og ".join(kids)
@@ -515,6 +531,8 @@ def handle_action(action):
         return None
     ok, errors = approve_all(by="user")
     msg = f"{ok} lagt i kalenderen." if ok else "Det var ingenting som ventet."
+    if any(needs_eyes(it) for it in items("pending", util.today().isoformat())):
+        msg += " Noe merket «Sjekk selv» må du se på i appen."
     if errors:
         msg += " Feil: " + "; ".join(errors)[:300]
     notify("Huskelappen", msg, audience="primary")

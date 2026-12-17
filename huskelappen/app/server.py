@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import traceback
+import urllib.request
 import uuid
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -195,7 +196,7 @@ def api_weather_preview(req, body):
 
 @route("POST", r"/api/items/(\d+)/reject")
 def api_reject(req, body, iid):
-    logic.reject(int(iid))
+    logic.reject(int(iid), reason=(body or {}).get("reason"))
     return {"ok": True}
 
 
@@ -258,6 +259,23 @@ def api_job(req, body, jid):
     if not job:
         raise ApiError("Ukjent jobb", 404)
     return job
+
+
+@route("POST", "/api/test_ai")
+def api_test_ai(req, body):
+    """Svarer Ollama, og er modellen lastet ned?"""
+    url = ((body or {}).get("url") or "").strip().rstrip("/")
+    model = ((body or {}).get("model") or "").strip()
+    if not re.match(r"^https?://[\w.\-\[\]:]+$", url):
+        raise ApiError("Adressen må se slik ut: http://192.168.1.50:11434")
+    try:
+        with urllib.request.urlopen(url + "/api/tags", timeout=10) as r:
+            names = [m.get("name") for m in json.loads(r.read()).get("models") or []]
+    except Exception as e:
+        raise ApiError(f"Får ikke kontakt med {url}: {getattr(e, 'reason', e)}", 502)
+    if model not in names:
+        raise ApiError(f"Fikk kontakt, men fant ikke «{model}». Disse finnes: {', '.join(names) or 'ingen'}")
+    return {"ok": True}
 
 
 @route("POST", "/api/test_notify")

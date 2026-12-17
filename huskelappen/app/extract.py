@@ -1,4 +1,4 @@
-"""Tolker e-post, PDF-er og bilder av lapper med Claude (via Home Assistant sin AI-oppgave)."""
+"""Tolker e-post, PDF-er og bilder av lapper, med lokal AI eller Home Assistant sin AI-oppgave."""
 import hashlib
 import json
 import logging
@@ -11,6 +11,7 @@ from datetime import date
 import db
 import ha
 import logic
+import lokal
 import util
 from config import MEDIA_DIR, MEDIA_SOURCE_PREFIX
 
@@ -169,9 +170,30 @@ def run_ai(prompt, attachments):
     return util.extract_json(raw)
 
 
+def _known_day(p):
+    """Er det en «Sjekk selv» om noe som alt ligger inne den dagen?"""
+    words = util.sig_words(p.get("kilde"))
+    return any(util.sig_words(r["title"]) & words for r in db.q(
+        "SELECT title FROM items WHERE status != 'rejected' AND kind != 'fast' AND day <= ? "
+        "AND COALESCE(end_day, day) >= ?", (p["dato"], p["dato"])))
+
+
 def read_mail(subject, sender, received, body, attachments, s=None, source_name=None):
     """attachments: liste av (filnavn, bytes) – PDF eller bilde. Returnerer rå punkter fra AI."""
     s = s or db.all_settings()
+    if s.get("ai_local") and s.get("ollama_url"):
+        photos = [a for a in attachments if not is_pdf(*a) and image_type(*a)]
+        if body.strip() or not photos:
+            # bilder i en e-post er nesten alltid pynt, men skannede PDF-er må nevnes
+            points, blank = lokal.read(subject, received, body, [a for a in attachments if is_pdf(*a)], s,
+                                       s["ollama_url"], s.get("ollama_model") or "qwen3.5:4b")
+            points = [p for p in points if not (p.get("usikker") and _known_day(p))]
+            for name in blank:  # skannet PDF: ikke la den forsvinne i stillhet
+                points.append({"type": "info", "dato": util.today().isoformat(), "tittel": f"Les selv: {name}"[:75],
+                               "detaljer": "Vedlegget er et bilde uten tekst, så den lokale AI-en kan ikke lese det."})
+            return points
+        if not s.get("ai_photos"):
+            raise RuntimeError("Bilder kan ikke leses av den lokale AI-en. Slå på «Les bilder med AI i Home Assistant».")
     pdfs, images, paths = [], [], []
 
     def add_image(data, ext="jpg"):
@@ -218,6 +240,10 @@ def _day(v):
         return None
 
 
+def adults_calendar(s):
+    return (s.get("adults") or {}).get("calendar")
+
+
 def clean(points, s, today=None):
     today = today or util.today()
     by_name = {}
@@ -256,7 +282,11 @@ def clean(points, s, today=None):
         wds = sorted(set(wds))
         if kind == "fast" and not wds:
             wds = [d.weekday()]
-        title = (p.get("tittel") or "").strip()[:60] or kind.replace("_", " ").capitalize()
+        if kind == "foreldre" and adults_calendar(s):
+            # møter og samtaler gjelder bare de voksne, arrangementer gjelder også barna
+            only = re.search(r"møte|samtale|dugnad|styre", p.get("tittel") or "", re.I)
+            kids = ([] if only else [n for n in all_names if n in kids] or all_names) + [logic.ADULTS]
+        title = (p.get("tittel") or "").strip()[:75] or kind.replace("_", " ").capitalize()
         bring = [str(b).strip() for b in (p.get("ha_med") or []) if str(b).strip()]
         out.append({
             "day": d.isoformat(),
@@ -267,7 +297,7 @@ def clean(points, s, today=None):
             "bring": bring,
             "details": " ".join(x for x in [(p.get("detaljer") or "").strip(),
                                             f"«{p['kilde'].strip()}»" if p.get("kilde") else ""] if x),
-            "children": [n for n in all_names if n in kids] or all_names,
+            "children": [n for n in all_names + [logic.ADULTS] if n in kids] or all_names,
             "kind": kind,
             "weekdays": wds if kind == "fast" else [],
         })

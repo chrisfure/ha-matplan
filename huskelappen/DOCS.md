@@ -33,8 +33,10 @@ Lagre og start appen på nytt. Første gang leses de siste 14 dagene. Etter det 
 - **Faste påminnelser:** ting som gjentar seg hver uke, som gymtøy på tirsdager. Claude foreslår også slike når et skriv sier «hver tirsdag». De vises på skjermen og i kveldsvarselet, men legges ikke i kalenderen. De kan settes på pause.
 - **Varsler:** telefonen din, og eventuelt **Send også varsler til** med telefonen til den andre. Trykk «Send testvarsel».
 - **Vær og klær:** velg værvarselet ditt i Home Assistant (for eksempel Met.no). Klesrådet bygger på temperaturen ved levering, nedbør og vind fra kl. 7 til 16.
+- **Voksne:** velg kalenderen til de voksne. Foreldremøter, samtaler og dugnader havner der. Arrangementer der hele familien er invitert, havner både der og hos barna.
+- **Lokal AI:** kryss av for at e-post og PDF skal leses av Ollama på en maskin hjemme, og skriv adressen og modellen. Trykk **Test kontakten**. Er den nede, venter e-posten til den svarer igjen, og du får varsel etter tre forsøk. Den sendes ikke til en annen AI. En liten modell overser mer, så dager med noe viktig den ikke fikk til, blir forslag merket **«Sjekk selv»**. De tas ikke med i «Godkjenn alle». Ting som gjentas hver uke, foreslås ikke som faste påminnelser av den lokale AI-en. Skannede PDF-er uten tekst meldes som «Les selv».
 - **Handleliste:** velg listen Matplan bruker. Noen dager før turdager og matpakkedager legges «Brød og pålegg til matpakke» på lista.
-- **Læring:** forslag som ligner noe du har avvist to ganger, avvises automatisk (på som standard). Automatisk godkjenning av det du alltid godkjenner er av som standard. Alt som avgjøres automatisk står merket i lista og kan angres.
+- **Læring:** forslag som ligner noe du har avvist to ganger, avvises automatisk (på som standard). Når du avviser, velger du hvorfor. Bare «Ikke interessant» teller i læringen. Automatisk godkjenning av det du alltid godkjenner er av som standard. Alt som avgjøres automatisk står merket i lista og kan angres.
 
 ### 4. Kortet på veggskjermen
 Gå til fanen **Skjermen**, kopier kortet og legg det **øverst** på dashbordet. Rediger dashbordet og velg ⋮ → Rå konfigurasjon, eller legg til et manuelt kort:

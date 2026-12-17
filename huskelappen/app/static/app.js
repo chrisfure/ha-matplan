@@ -9,6 +9,7 @@ const MONTHS = ["jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "
 let S = null;      // siste /api/state
 let ENT = null;    // entiteter fra HA
 let editing = null;
+let rejecting = null;
 
 async function api(path, body) {
   const init = body === undefined ? {} : {
@@ -46,8 +47,11 @@ function weekdaysText(wds) {
 
 function kidNames() { return (S.settings.children || []).map((c) => c.name).filter(Boolean); }
 
-function kidChecks(selected, cls) {
-  return kidNames().map((n) =>
+const ADULTS = "Voksne";
+function personNames() { return [...kidNames(), ...((S.settings.adults || {}).calendar ? [ADULTS] : [])]; }
+
+function kidChecks(selected, cls, names = personNames()) {
+  return names.map((n) =>
     `<label><input type="checkbox" data-kid="${esc(n)}" class="${cls}" ${selected.includes(n) ? "checked" : ""}> ${esc(n)}</label>`
   ).join("");
 }
@@ -85,9 +89,15 @@ function itemCard(it) {
   const who = it.children.map((c) => `<span class="chip who">${esc(c)}</span>`).join("");
   const bring = it.bring.map((b) => `<span class="chip">${esc(b)}</span>`).join("");
   let actions = "";
-  if (it.status === "pending") {
+  if (rejecting === it.id) {
+    actions = `<p class="muted" style="margin:8px 0 0">Hvorfor? Appen lærer bare av det første valget.</p><div class="actions">
+      <button data-act="reject" data-reason="uinteressant">Ikke interessant</button>
+      <button data-act="reject" data-reason="dublett">Har den allerede</button>
+      <button data-act="reject" data-reason="feil">Feil dato eller innhold</button>
+      <button class="ghost" data-act="cancel">Avbryt</button></div>`;
+  } else if (it.status === "pending") {
     actions = `<div class="actions"><button class="ok" data-act="approve">✓ ${fast ? "Godkjenn som fast" : "Godkjenn"}</button>
-      <button data-act="edit">Endre</button><button class="ghost" data-act="reject">Avvis</button></div>`;
+      <button data-act="edit">Endre</button><button class="ghost" data-act="askreject">Avvis</button></div>`;
   } else if (it.status === "rejected") {
     actions = `<div class="actions"><button class="ghost" data-act="restore">Angre</button></div>`;
   }
@@ -141,7 +151,9 @@ async function approveAll() {
   if (!confirm("Godkjenne alle forslagene?")) return;
   try {
     const r = await api("approve_all", {});
-    toast(r.errors.length ? `${r.approved} godkjent. Feil: ${r.errors.join("; ")}` : `${r.approved} godkjent`);
+    const left = S.items.filter((i) => i.status === "pending" && /^(Sjekk|Les) selv/.test(i.title)).length;
+    toast(r.errors.length ? `${r.approved} godkjent. Feil: ${r.errors.join("; ")}`
+      : `${r.approved} godkjent${left ? `. ${left} merket «Sjekk selv» må du se på` : ""}`);
   } catch (e) { toast(e.message); }
   load();
 }
@@ -154,7 +166,8 @@ $("#tab-review").addEventListener("click", async (ev) => {
   const act = btn.dataset.act;
   try {
     if (act === "edit") { editing = id; return renderReview(); }
-    if (act === "cancel") { editing = null; return renderReview(); }
+    if (act === "askreject") { rejecting = id; return renderReview(); }
+    if (act === "cancel") { editing = rejecting = null; return renderReview(); }
     btn.disabled = true;
     if (act === "save") {
       const body = {
@@ -178,7 +191,8 @@ $("#tab-review").addEventListener("click", async (ev) => {
       const r = await api(`items/${id}/approve`, {});
       toast(r.calendar_note || "Godkjent");
     } else {
-      await api(`items/${id}/${act}`, {});
+      rejecting = null;
+      await api(`items/${id}/${act}`, btn.dataset.reason ? { reason: btn.dataset.reason } : {});
     }
   } catch (e) { toast(e.message); }
   load();
@@ -306,7 +320,7 @@ function renderSources(srcs) {
       <label>Navn<input type="text" class="s-name" value="${esc(s.name || "")}" placeholder="F.eks. Barnehagen"></label>
       <label>Avsender (domene eller adresse)<input type="text" class="s-sender" value="${esc(s.sender || "")}" placeholder="barnehagen.no"></label>
     </div>
-    <div class="kids">${kidChecks(s.children || [], "s-kid")}</div>
+    <div class="kids">${kidChecks(s.children || [], "s-kid", kidNames())}</div>
     <button class="ghost" data-del-src="${i}">Fjern</button></div>`).join("")
     : `<p class="muted">${S.sources.length
       ? `Bruker avsender fra app-konfigurasjonen (${esc(S.sources[0].sender)}) for alle barna.`
@@ -345,6 +359,11 @@ function renderSettings() {
   $("#s-extra").innerHTML = options(notifies, s.notify_extra, "– velg telefon –");
   $("#s-extra-on").checked = !!s.notify_extra_on;
   $("#s-ai").innerHTML = options(ENT ? ENT.ai_task : [], s.ai_entity, "Standard");
+  $("#s-ai-local").checked = !!s.ai_local;
+  $("#s-ollama-url").value = s.ollama_url || "";
+  $("#s-ollama-model").value = s.ollama_model || "";
+  $("#s-ai-photos").checked = !!s.ai_photos;
+  $("#s-adults-cal").innerHTML = options(ENT ? ENT.calendar : [], (s.adults || {}).calendar, "– ikke bruk –");
   $("#s-weather").innerHTML = options(ENT ? ENT.weather : [], s.weather_entity, "– ikke vis vær –");
   $("#s-todo").innerHTML = options(ENT ? ENT.todo : [], s.todo_entity, "– ikke legg til noe –");
   $("#s-review-day").value = String(s.review_weekday);
@@ -434,6 +453,7 @@ $("#btn-save").onclick = async () => {
   const children = readKids().filter((c) => c.name);
   const sources = readSources().filter((s) => s.sender);
   if ($("#s-extra-on").checked && !$("#s-extra").value) return toast("Velg telefonen som også skal få varsler");
+  if ($("#s-ai-local").checked && !$("#s-ollama-url").value.trim()) return toast("Skriv adressen til den lokale AI-en");
   try {
     await api("settings", {
       kindergarten: $("#s-kg").value.trim(),
@@ -443,6 +463,11 @@ $("#btn-save").onclick = async () => {
       notify_extra: $("#s-extra").value,
       notify_extra_on: $("#s-extra-on").checked,
       ai_entity: $("#s-ai").value,
+      ai_local: $("#s-ai-local").checked,
+      ollama_url: $("#s-ollama-url").value.trim().replace(/\/+$/, ""),
+      ollama_model: $("#s-ollama-model").value.trim() || "qwen3.5:4b",
+      ai_photos: $("#s-ai-photos").checked,
+      adults: { calendar: $("#s-adults-cal").value },
       weather_entity: $("#s-weather").value,
       weather_daily: $("#s-weather-daily").checked,
       weather_notify: $("#s-weather-notify").checked,
@@ -465,6 +490,14 @@ $("#btn-save").onclick = async () => {
   } catch (e) { toast(e.message); }
   await load();
   weatherPreview();
+};
+
+$("#btn-test-ai").onclick = async () => {
+  $("#ai-test").textContent = "Tester …";
+  try {
+    await api("test_ai", { url: $("#s-ollama-url").value, model: $("#s-ollama-model").value });
+    $("#ai-test").textContent = "✓ Kontakt, og modellen er klar.";
+  } catch (e) { $("#ai-test").textContent = e.message; }
 };
 
 $("#btn-test").onclick = async () => {

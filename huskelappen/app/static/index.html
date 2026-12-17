@@ -66,6 +66,12 @@
     </div>
 
     <div class="card">
+      <h2>Voksne</h2>
+      <p class="muted">Foreldremøter, samtaler og dugnader havner i denne kalenderen. Arrangementer der hele familien er invitert, havner både her og hos barna.</p>
+      <label>Kalender<select id="s-adults-cal"></select></label>
+    </div>
+
+    <div class="card">
       <h2>Kilder</h2>
       <p class="muted">Hvem som sender beskjeder, og hvilke barn de gjelder – barnehage, skole, SFO, idrettslag. Bare e-post fra disse leses. Mange skoleapper (Vigilo, Transponder o.l.) sender bare «du har fått en melding» på e-post; da står ikke selve beskjeden i e-posten, og den må tas bilde av eller legges inn selv.</p>
       <div id="sources-edit"></div>
@@ -131,7 +137,15 @@
 
     <div class="card">
       <h2>Lesing</h2>
-      <label>AI-modell<select id="s-ai"></select></label>
+      <label class="check"><input type="checkbox" id="s-ai-local"> Les e-post og PDF med lokal AI (Ollama)</label>
+      <div class="grid2">
+        <label>Adresse<input type="text" id="s-ollama-url" placeholder="http://192.168.1.50:11434"></label>
+        <label>Modell<input type="text" id="s-ollama-model" placeholder="qwen3.5:4b"></label>
+      </div>
+      <button id="btn-test-ai">Test kontakten</button> <span class="muted" id="ai-test"></span>
+      <p class="muted">Er den lokale AI-en nede, venter e-posten og leses senere. Den sendes ikke til en annen AI.</p>
+      <label class="check"><input type="checkbox" id="s-ai-photos"> Les bilder av lapper med AI-en i Home Assistant</label>
+      <label>AI i Home Assistant<select id="s-ai"></select></label>
       <label>Hopp over e-poster med emne som passer (én per linje)<textarea id="s-ignore" rows="4"></textarea></label>
     </div>
 

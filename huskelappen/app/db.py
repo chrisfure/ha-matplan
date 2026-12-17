@@ -63,6 +63,11 @@ DEFAULT_SETTINGS = {
     # Fylles inn i appen. label = slik barnet skrives i ukeplanen (skiller «Ola AB» fra «Ola CD»).
     # Eksempel: {"name": "Ola", "label": "Ola AB", "groups": ["Avdeling", "Klubb"], "calendar": "calendar.ola"}
     "children": [],
+    "ai_local": False,            # les e-post og PDF med lokal AI (Ollama) i stedet for ai_entity
+    "ollama_url": "",             # f.eks. http://192.168.1.50:11434
+    "ollama_model": "qwen3.5:4b",
+    "ai_photos": True,            # bilder av lapper leses av ai_entity også når ai_local er på
+    "adults": {"calendar": ""},   # kalender for det som gjelder de voksne (foreldremøte, samtale, dugnad)
     "ai_entity": "",              # tom = HA sin standard AI-oppgave-entitet
     # Kilder: hvem som sender beskjeder, og hvilke barn de gjelder. Tom = bruk imap_sender fra konfigurasjonen.
     # Eksempel: {"name": "Skolen", "sender": "skolen.no", "children": ["Ola"]}
@@ -109,7 +114,7 @@ def _migrate(c):
         if col not in mcols:
             c.execute(f"ALTER TABLE mails ADD COLUMN {col} TEXT")
     cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
-    for col in ("weekdays", "source", "auto_note", "decided_by"):
+    for col in ("weekdays", "source", "auto_note", "decided_by", "reason"):
         if col not in cols:
             c.execute(f"ALTER TABLE items ADD COLUMN {col} TEXT")
 
